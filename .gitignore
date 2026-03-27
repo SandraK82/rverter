@@ -1,0 +1,5 @@
+.build/
+rverter.app/
+*.o
+.DS_Store
+Tests/
