@@ -255,7 +255,7 @@ struct PrefabParser {
         let tag = extractString(key: "m_TagString", from: content) ?? "Untagged"
 
         // Extract component references
-        let compRegex = try! NSRegularExpression(pattern: #"component:\s*\{fileID:\s*(\d+)\}"#)
+        let compRegex = try! NSRegularExpression(pattern: #"component:\s*\{fileID:\s*(-?\d+)\}"#)
         let range = NSRange(content.startIndex..., in: content)
         var components: [String] = []
         for match in compRegex.matches(in: content, range: range) {
@@ -277,7 +277,7 @@ struct PrefabParser {
         let parentID = father?.fileID != "0" ? father?.fileID : nil
 
         // Extract children
-        let childRegex = try! NSRegularExpression(pattern: #"- \{fileID: (\d+)\}"#)
+        let childRegex = try! NSRegularExpression(pattern: #"- \{fileID: (-?\d+)\}"#)
         var children: [String] = []
         if let childSection = extractSection(key: "m_Children", from: content) {
             let range = NSRange(childSection.startIndex..., in: childSection)
@@ -317,7 +317,7 @@ struct PrefabParser {
         let mesh = extractRef(key: "m_Mesh", from: content) ?? .null
 
         // Extract bones list
-        let boneRegex = try! NSRegularExpression(pattern: #"- \{fileID: (\d+)\}"#)
+        let boneRegex = try! NSRegularExpression(pattern: #"- \{fileID: (-?\d+)\}"#)
         var bones: [String] = []
         if let boneSection = extractSection(key: "m_Bones", from: content) {
             let range = NSRange(boneSection.startIndex..., in: boneSection)

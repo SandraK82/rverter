@@ -409,8 +409,9 @@ struct PrefabConverter {
     // MARK: - Helpers
 
     private func extractTextureGUIDs(from matYAML: String) -> [String] {
+        // Match non-null texture refs (fileID != 0 when guid present)
         let regex = try! NSRegularExpression(
-            pattern: #"m_Texture:\s*\{fileID:\s*[^0]\d*,\s*guid:\s*([0-9a-f]+)"#
+            pattern: #"m_Texture:\s*\{fileID:\s*(?!0,)-?\d+,\s*guid:\s*([0-9a-f]+)"#
         )
         let range = NSRange(matYAML.startIndex..., in: matYAML)
         return regex.matches(in: matYAML, range: range).compactMap {
@@ -420,7 +421,7 @@ struct PrefabConverter {
 
     private func extractShaderGUID(from matYAML: String) -> String? {
         let regex = try! NSRegularExpression(
-            pattern: #"m_Shader:\s*\{fileID:\s*\d+,\s*guid:\s*([0-9a-f]+)"#
+            pattern: #"m_Shader:\s*\{fileID:\s*-?\d+,\s*guid:\s*([0-9a-f]+)"#
         )
         let range = NSRange(matYAML.startIndex..., in: matYAML)
         guard let match = regex.firstMatch(in: matYAML, range: range),

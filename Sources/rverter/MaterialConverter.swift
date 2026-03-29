@@ -252,7 +252,7 @@ struct UnityMaterialConverter {
 
         // Parse textures
         let texRegex = try! NSRegularExpression(
-            pattern: #"- (\w+):\s*\n\s+m_Texture:\s+\{fileID:\s*(\d+)(?:,\s*guid:\s*([0-9a-f]+))?"#
+            pattern: #"- (\w+):\s*\n\s+m_Texture:\s+\{fileID:\s*(-?\d+)(?:,\s*guid:\s*([0-9a-f]+))?"#
         )
         let fullRange = NSRange(matYAML.startIndex..., in: matYAML)
         for match in texRegex.matches(in: matYAML, range: fullRange) {

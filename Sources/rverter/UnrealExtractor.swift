@@ -120,9 +120,8 @@ struct UnrealExtractor {
         // Run deep analysis: uasset parsing + material conversion via Python
         // Deep analysis uses the ORIGINAL content dir (not the copy) for speed
         // since copying 1GB+ of .uasset files just to parse headers is wasteful
-        progress(0.92, "Analyzing assets (uasset parser)...")
+        progress(0.85, "Analyzing assets...")
         runDeepAnalysis(contentDir: contentDir, outputDir: outputDir)
-        // Also try with the copied content if original fails
         if !fm.fileExists(atPath: outputDir.appendingPathComponent("converted/manifest.json").path) {
             let copiedContent = outputDir.appendingPathComponent("Content")
             if fm.fileExists(atPath: copiedContent.path) {
@@ -130,7 +129,33 @@ struct UnrealExtractor {
             }
         }
 
-        progress(1.0, "Done! \(assetEntries.count) assets cataloged.")
+        // Extract textures as PNG via Oodle/zlib decompression
+        progress(0.85, "Extracting textures...")
+        let texCount = extractTextures(contentDir: contentDir, outputDir: outputDir)
+
+        // Extract static meshes as OBJ+GLB
+        progress(0.89, "Extracting static meshes...")
+        let meshCount = extractMeshes(contentDir: contentDir, outputDir: outputDir)
+
+        // Extract skeletal meshes as GLB with skeleton
+        progress(0.92, "Extracting skeletal meshes...")
+        let skelCount = extractSkeletalMeshes(contentDir: contentDir, outputDir: outputDir)
+
+        // Convert material graphs to GLSL
+        progress(0.95, "Converting materials to GLSL...")
+        let matGLSLCount = extractMaterialGLSL(contentDir: contentDir, outputDir: outputDir)
+
+        // Extract animations
+        progress(0.97, "Extracting animations...")
+        let animCount = extractAnimations(contentDir: contentDir, outputDir: outputDir)
+
+        var parts: [String] = ["\(assetEntries.count) assets"]
+        if texCount > 0 { parts.append("\(texCount) textures") }
+        if meshCount > 0 { parts.append("\(meshCount) static meshes") }
+        if skelCount > 0 { parts.append("\(skelCount) skeletal meshes") }
+        if matGLSLCount > 0 { parts.append("\(matGLSLCount) materials→GLSL") }
+        if animCount > 0 { parts.append("\(animCount) animations") }
+        progress(1.0, "Done! " + parts.joined(separator: ", ") + ".")
         return manifest
     }
 
@@ -174,6 +199,102 @@ struct UnrealExtractor {
         } catch {
             try? "Step2 error: \(error)\n".write(toFile: logFile, atomically: true, encoding: .utf8)
         }
+    }
+
+    /// Extract textures from .uasset files via Oodle decompression
+    private func extractTextures(contentDir: URL, outputDir: URL) -> Int {
+        guard let toolsDir = findToolsDir() else { return 0 }
+        let extractorScript = toolsDir.appendingPathComponent("uasset_extractor.py").path
+        guard fm.fileExists(atPath: extractorScript) else { return 0 }
+
+        let texturesDir = outputDir.appendingPathComponent("textures").path
+        do {
+            let output = try Shell.run(
+                "/opt/homebrew/bin/python3 \(shellEscape(extractorScript)) extract-textures \(shellEscape(contentDir.path)) \(shellEscape(texturesDir))"
+            )
+            // Parse "extracted" count from JSON output
+            if let range = output.range(of: #""extracted": (\d+)"#, options: .regularExpression),
+               let numStr = output[range].split(separator: ":").last?.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)),
+               let count = Int(numStr) {
+                return count
+            }
+        } catch { }
+        return 0
+    }
+
+    /// Extract static meshes as OBJ+GLB via FMeshDescription parsing
+    private func extractMeshes(contentDir: URL, outputDir: URL) -> Int {
+        guard let toolsDir = findToolsDir() else { return 0 }
+        let extractorScript = toolsDir.appendingPathComponent("uasset_extractor.py").path
+        guard fm.fileExists(atPath: extractorScript) else { return 0 }
+
+        let meshesDir = outputDir.appendingPathComponent("meshes").path
+        do {
+            let output = try Shell.run(
+                "/opt/homebrew/bin/python3 \(shellEscape(extractorScript)) extract-meshes \(shellEscape(contentDir.path)) \(shellEscape(meshesDir))"
+            )
+            if let range = output.range(of: #""extracted": (\d+)"#, options: .regularExpression),
+               let numStr = output[range].split(separator: ":").last?.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)),
+               let count = Int(numStr) {
+                return count
+            }
+        } catch { }
+        return 0
+    }
+
+    /// Extract skeletal meshes (characters, weapons, vehicles) as GLB with skeleton
+    private func extractSkeletalMeshes(contentDir: URL, outputDir: URL) -> Int {
+        guard let toolsDir = findToolsDir() else { return 0 }
+        let script = toolsDir.appendingPathComponent("skeletal_mesh_extractor.py").path
+        guard fm.fileExists(atPath: script) else { return 0 }
+
+        let outDir = outputDir.appendingPathComponent("skeletal_meshes").path
+        return runPythonExtractor(
+            script: script,
+            args: "--batch \(shellEscape(contentDir.path)) \(shellEscape(outDir))"
+        )
+    }
+
+    /// Convert UE material graphs to GLSL fragment shaders
+    private func extractMaterialGLSL(contentDir: URL, outputDir: URL) -> Int {
+        guard let toolsDir = findToolsDir() else { return 0 }
+        let script = toolsDir.appendingPathComponent("ue_material_to_glsl.py").path
+        guard fm.fileExists(atPath: script) else { return 0 }
+
+        let outDir = outputDir.appendingPathComponent("materials_glsl").path
+        return runPythonExtractor(
+            script: script,
+            args: "--batch \(shellEscape(contentDir.path)) \(shellEscape(outDir))"
+        )
+    }
+
+    /// Extract animations from AnimSequence .uassets
+    private func extractAnimations(contentDir: URL, outputDir: URL) -> Int {
+        guard let toolsDir = findToolsDir() else { return 0 }
+        let script = toolsDir.appendingPathComponent("anim_extractor.py").path
+        guard fm.fileExists(atPath: script) else { return 0 }
+
+        let outDir = outputDir.appendingPathComponent("animations").path
+        return runPythonExtractor(
+            script: script,
+            args: "--batch \(shellEscape(contentDir.path)) \(shellEscape(outDir))"
+        )
+    }
+
+    /// Run a Python extraction script and return the "extracted" count from JSON output
+    private func runPythonExtractor(script: String, args: String) -> Int {
+        do {
+            let output = try Shell.run(
+                "/opt/homebrew/bin/python3 \(shellEscape(script)) \(args)"
+            )
+            if let range = output.range(of: #""extracted": (\d+)"#, options: .regularExpression),
+               let numStr = output[range].split(separator: ":").last?
+                .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)),
+               let count = Int(numStr) {
+                return count
+            }
+        } catch { }
+        return 0
     }
 
     private func findToolsDir() -> URL? {

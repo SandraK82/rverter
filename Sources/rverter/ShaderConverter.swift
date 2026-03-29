@@ -856,7 +856,7 @@ struct MaterialParamExtractor {
 
         // Extract texture references
         let texRegex = try! NSRegularExpression(
-            pattern: #"-\s+(\w+):\s*\n\s+m_Texture:\s+\{fileID:\s*\d+,\s*guid:\s*([0-9a-f]+)"#
+            pattern: #"-\s+(\w+):\s*\n\s+m_Texture:\s+\{fileID:\s*-?\d+,\s*guid:\s*([0-9a-f]+)"#
         )
         var textures: [String: String] = [:]
         for match in texRegex.matches(in: matYAML, range: range) {

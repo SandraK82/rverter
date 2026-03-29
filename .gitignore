@@ -1,5 +1,25 @@
-.build/
-rverter.app/
-*.o
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+*.egg
+
+# macOS
 .DS_Store
-Tests/
+*.app/
+.build/
+
+# IDE
+.vscode/
+.idea/
+
+# Test outputs
+*_extracted/
+/tmp/
+
+# Environment
+.env
+*.venv/
+tools/fbx_writer

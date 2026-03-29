@@ -190,17 +190,26 @@ struct UnityExtractor {
         try manifest.write(to: outputDir.appendingPathComponent("manifest.json"))
 
         // Batch-convert all prefabs
-        progress(0.92, "Converting prefabs...")
+        progress(0.90, "Converting prefabs...")
         let convertedCount = batchConvertPrefabs(
             guidToPath: guidToPath,
             extractedDir: outputDir,
             outputDir: outputDir.appendingPathComponent("converted")
         )
 
-        let totalMsg = convertedCount > 0
-            ? "Done! \(extractedCount) assets, \(convertedCount) prefabs converted."
-            : "Done! \(extractedCount) assets extracted."
-        progress(1.0, totalMsg)
+        // Convert ShaderGraphs → GLSL
+        progress(0.94, "Converting shaders to GLSL...")
+        let shaderCount = convertShaderGraphs(extractedDir: outputDir)
+
+        // Convert .mat files → common JSON
+        progress(0.97, "Converting materials...")
+        let matCount = convertMaterials(extractedDir: outputDir)
+
+        var parts: [String] = ["\(extractedCount) assets"]
+        if convertedCount > 0 { parts.append("\(convertedCount) prefabs") }
+        if shaderCount > 0 { parts.append("\(shaderCount) shaders→GLSL") }
+        if matCount > 0 { parts.append("\(matCount) materials→JSON") }
+        progress(1.0, "Done! " + parts.joined(separator: ", ") + ".")
 
         return manifest
     }
@@ -340,6 +349,71 @@ struct UnityExtractor {
         progress(1.0, "Done! \(assetEntries.count) assets extracted.")
 
         return manifest
+    }
+
+    /// Convert Unity ShaderGraph files → GLSL via Python tool
+    private func convertShaderGraphs(extractedDir: URL) -> Int {
+        let toolsDir = findToolsDir()
+        guard let toolsDir else { return 0 }
+        let script = toolsDir.appendingPathComponent("unity_shadergraph_to_glsl.py").path
+        guard fm.fileExists(atPath: script) else { return 0 }
+
+        // Find all .shadergraph files in extracted dir
+        let shaderDir = extractedDir.path
+        let outDir = extractedDir.appendingPathComponent("shaders_glsl").path
+        do {
+            let output = try Shell.run(
+                "/opt/homebrew/bin/python3 \(shellEscape(script)) --batch \(shellEscape(shaderDir)) \(shellEscape(outDir))"
+            )
+            if let range = output.range(of: #""converted": (\d+)"#, options: .regularExpression),
+               let numStr = output[range].split(separator: ":").last?
+                .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)),
+               let count = Int(numStr) {
+                return count
+            }
+        } catch { }
+        return 0
+    }
+
+    /// Convert Unity .mat files → common material JSON via Python tool
+    private func convertMaterials(extractedDir: URL) -> Int {
+        let toolsDir = findToolsDir()
+        guard let toolsDir else { return 0 }
+        let script = toolsDir.appendingPathComponent("unity_material_converter.py").path
+        guard fm.fileExists(atPath: script) else { return 0 }
+
+        // Find directory containing .mat files
+        let matDir = extractedDir.path
+        let outDir = extractedDir.appendingPathComponent("materials_json").path
+        do {
+            let output = try Shell.run(
+                "/opt/homebrew/bin/python3 \(shellEscape(script)) --batch \(shellEscape(matDir)) \(shellEscape(outDir))"
+            )
+            if let range = output.range(of: #""converted": (\d+)"#, options: .regularExpression),
+               let numStr = output[range].split(separator: ":").last?
+                .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)),
+               let count = Int(numStr) {
+                return count
+            }
+        } catch { }
+        return 0
+    }
+
+    private func findToolsDir() -> URL? {
+        let candidates = [
+            Bundle.main.resourcePath.map { $0 + "/tools" },
+            Optional(Bundle.main.bundlePath + "/../tools"),
+            Optional(Bundle.main.bundlePath + "/../../tools"),
+            Optional(fm.currentDirectoryPath + "/tools"),
+            Optional("/Users/sandrakessler/projects/Games/rverter/tools"),
+        ].compactMap { $0 }
+        for path in candidates {
+            let url = URL(fileURLWithPath: path)
+            if fm.fileExists(atPath: url.appendingPathComponent("uasset_parser.py").path) {
+                return url
+            }
+        }
+        return nil
     }
 
     private func shellEscape(_ path: String) -> String {
